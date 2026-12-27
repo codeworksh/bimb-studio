@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+bimb-agent = { path = "../bimb-agent" }
 bimb-core = { path = "../bimb-core" }
 bimb-library = { path = "../bimb-library" }
 bimb-media = { path = "../bimb-media" }
