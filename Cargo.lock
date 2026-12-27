@@ -538,6 +538,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "bimb-agent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bimb-core",
+ "bimb-library",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "bimb-app"
 version = "0.1.0"
 dependencies = [
@@ -554,6 +567,7 @@ name = "bimb-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bimb-agent",
  "bimb-core",
  "bimb-library",
  "bimb-media",
