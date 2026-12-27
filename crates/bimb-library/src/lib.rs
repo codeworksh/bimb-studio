@@ -1,3 +1,12 @@
+pub mod catalog;
+pub mod clone_style;
+
+pub use catalog::{CatalogFilter, CatalogItem, ComponentCatalog, Shortlist};
+pub use clone_style::{
+    extract_style_from_reference, extract_style_from_reference_into, infer_style_from_analysis,
+    save_style_spec,
+};
+
 use anyhow::{Context, Result, bail};
 use bimb_core::{CaptionStyle, PacingRules, StyleSpec};
 use std::fs;

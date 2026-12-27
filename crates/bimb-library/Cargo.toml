@@ -7,4 +7,6 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 bimb-core = { path = "../bimb-core" }
+bimb-media = { path = "../bimb-media" }
+serde.workspace = true
 serde_json.workspace = true

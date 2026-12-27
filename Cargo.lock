@@ -589,11 +589,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bimb-daemon"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bimb-core",
+ "bimb-library",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bimb-library"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "bimb-core",
+ "bimb-media",
+ "serde",
  "serde_json",
 ]
 
