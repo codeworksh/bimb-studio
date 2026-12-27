@@ -1,5 +1,10 @@
 mod ingest;
+pub mod playback;
 pub use ingest::ingest;
+pub use playback::{
+    AudioPreviewPlayer, extract_frame_cached, frame_cache_filename, map_timeline_to_source,
+    quantize_time_ms,
+};
 
 use anyhow::{Context, Result, bail};
 use bimb_core::{SilenceSpan, WordTimestamp};

@@ -21,6 +21,9 @@ impl BimbStudio {
         if self.importing {
             return;
         }
+        if self.page == Page::Editor && page != Page::Editor {
+            self.stop_playback_silent();
+        }
         if page == Page::Styles && self.page != Page::Styles {
             self.style_return = self.page
         }
@@ -37,12 +40,16 @@ impl BimbStudio {
     }
 
     fn enter_editor(&mut self, project: Project, dir: PathBuf) {
+        self.stop_playback_silent();
         self.status_message = format!("Opened {}", project.name);
+        self.selected_cut_id = project.cuts.first().map(|c| c.id.clone());
         self.project = project;
         self.project_dir = Some(dir);
         self.page = Page::Editor;
         self.selected_cue_idx = 0;
-        self.is_playing = false;
+        self.playhead_s = 0.0;
+        self.preview_frame_path = None;
+        self.last_frame_bucket = None;
         self.right_tab = RightTab::Agent;
         self.notice.clear();
     }

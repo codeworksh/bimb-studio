@@ -1,11 +1,16 @@
 mod icons;
+mod playback;
 mod workspace;
 use icons::icon;
 use workspace::Page;
 mod theme;
 
-use bimb_core::{CaptionCue, CutSegment, Project, StyleSpec, compile_hyperframes};
+use bimb_core::{
+    CaptionCue, CutSegment, Project, StyleSpec, WordTimestamp, compile_hyperframes,
+    recalculate_timeline,
+};
 use bimb_library::StyleLibrary;
+use bimb_media::AudioPreviewPlayer;
 use gpui::{
     App, Application, Bounds, Context, FontWeight, SharedString, TitlebarOptions, Window,
     WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, size,
@@ -36,12 +41,20 @@ struct BimbStudio {
     right_tab: RightTab,
     selected_agent: &'static str,
     selected_cue_idx: usize,
+    selected_cut_id: Option<String>,
+    playhead_s: f64,
+    playback_generation: u64,
+    preview_frame_path: Option<PathBuf>,
+    last_frame_bucket: Option<(String, u64)>,
+    audio_player: AudioPreviewPlayer,
     is_playing: bool,
 }
 
 impl BimbStudio {
     fn new(project_dir: Option<PathBuf>) -> Self {
         let library = StyleLibrary::load_default();
+        let project = demo_project();
+        let selected_cut_id = project.cuts.first().map(|c| c.id.clone());
         let mut studio = Self {
             page: Page::New,
             style_return: Page::New,
@@ -54,7 +67,7 @@ impl BimbStudio {
             notice: String::new(),
             importing: false,
             project_dir: None,
-            project: demo_project(),
+            project,
             library,
             status_message: "Demo reel".into(),
             sidebar_open: true,
@@ -62,6 +75,12 @@ impl BimbStudio {
             right_tab: RightTab::Agent,
             selected_agent: "Claude Code",
             selected_cue_idx: 0,
+            selected_cut_id,
+            playhead_s: 0.0,
+            playback_generation: 0,
+            preview_frame_path: None,
+            last_frame_bucket: None,
+            audio_player: AudioPreviewPlayer::new(),
             is_playing: false,
         };
         if let Some(dir) = project_dir {
@@ -219,7 +238,7 @@ impl BimbStudio {
     fn render_stage(&self, height: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.active_style().clone();
         let total_dur = self.project.total_duration_s();
-        let active_cue = self.project.captions.get(self.selected_cue_idx);
+        let active_cue = self.active_cue();
         let caption_text = active_cue
             .map(|c| {
                 c.words
@@ -237,7 +256,7 @@ impl BimbStudio {
 
         let highlight_bg = Theme::parse_hex(&style.caption.highlight_bg, 0x212125);
         let active_fg = Theme::parse_hex(&style.caption.active_text_color, 0x111114);
-        let current_time = active_cue.map(|c| c.start_s).unwrap_or(0.0);
+        let current_time = self.playhead_s;
 
         div()
             .flex_1()
@@ -263,21 +282,15 @@ impl BimbStudio {
                     .flex()
                     .flex_col()
                     .justify_end()
-                    .when_some(
-                        self.project_dir
-                            .as_ref()
-                            .map(|dir| dir.join("cache/preview.png"))
-                            .filter(|p| p.is_file()),
-                        |el, path| {
-                            el.child(
-                                gpui::img(path)
-                                    .absolute()
-                                    .inset_0()
-                                    .size_full()
-                                    .object_fit(gpui::ObjectFit::Cover),
-                            )
-                        },
-                    )
+                    .when_some(self.current_preview_image(), |el, path| {
+                        el.child(
+                            gpui::img(path)
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Cover),
+                        )
+                    })
                     .child(
                         div()
                             .absolute()
@@ -327,8 +340,7 @@ impl BimbStudio {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(Theme::text_primary())
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.is_playing = !this.is_playing;
-                                cx.notify();
+                                this.toggle_playback(cx);
                             }))
                             .child(if self.is_playing {
                                 "❚❚  Pause"
@@ -350,35 +362,80 @@ impl BimbStudio {
         let is_agent = self.right_tab == RightTab::Agent;
 
         let mut transcript_chips = Vec::new();
-        for (cue_idx, cue) in self.project.captions.iter().enumerate() {
-            let active = cue_idx == self.selected_cue_idx;
-            for (w_idx, w) in cue.words.iter().enumerate() {
+        if !self.project.words.is_empty() {
+            for (word_idx, w) in self.project.words.iter().enumerate() {
+                let is_deleted = w.deleted;
+                let is_active = !is_deleted
+                    && w.timeline_start_s
+                        .zip(w.timeline_end_s)
+                        .map(|(s, e)| self.playhead_s >= s && self.playhead_s <= e)
+                        .unwrap_or(false);
+                let unmapped = !is_deleted && w.timeline_start_s.is_none();
+
                 transcript_chips.push(
                     div()
-                        .id(SharedString::from(format!("word-{cue_idx}-{w_idx}")))
+                        .id(SharedString::from(format!("tx-word-{word_idx}")))
                         .px(px(8.0))
                         .py(px(4.0))
                         .rounded(px(8.0))
                         .cursor_pointer()
-                        .bg(if active {
+                        .bg(if is_deleted || unmapped {
+                            Theme::bg_pill()
+                        } else if is_active {
                             Theme::accent_soft()
                         } else {
                             Theme::bg_card()
                         })
                         .border_1()
-                        .border_color(if active {
+                        .border_color(if is_active {
                             Theme::accent()
                         } else {
                             Theme::border()
                         })
                         .text_sm()
-                        .text_color(Theme::text_primary())
+                        .text_color(if is_deleted || unmapped {
+                            Theme::text_muted()
+                        } else {
+                            Theme::text_primary()
+                        })
+                        .when(is_deleted, |el| el.line_through())
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.selected_cue_idx = cue_idx;
-                            cx.notify();
+                            this.toggle_word(word_idx, cx);
                         }))
                         .child(w.text.clone()),
                 );
+            }
+        } else {
+            for (cue_idx, cue) in self.project.captions.iter().enumerate() {
+                let active = cue_idx == self.selected_cue_idx;
+                let start_s = cue.start_s;
+                for (w_idx, w) in cue.words.iter().enumerate() {
+                    transcript_chips.push(
+                        div()
+                            .id(SharedString::from(format!("word-{cue_idx}-{w_idx}")))
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .rounded(px(8.0))
+                            .cursor_pointer()
+                            .bg(if active {
+                                Theme::accent_soft()
+                            } else {
+                                Theme::bg_card()
+                            })
+                            .border_1()
+                            .border_color(if active {
+                                Theme::accent()
+                            } else {
+                                Theme::border()
+                            })
+                            .text_sm()
+                            .text_color(Theme::text_primary())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.seek_to(start_s, cx);
+                            }))
+                            .child(w.text.clone()),
+                    );
+                }
             }
         }
 
@@ -542,6 +599,12 @@ impl BimbStudio {
                     .when(!is_agent, |pane| {
                         pane.child(
                             div()
+                                .text_xs()
+                                .text_color(Theme::text_muted())
+                                .child("Click any word to cut or restore it from captions."),
+                        )
+                        .child(
+                            div()
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(6.0))
@@ -633,6 +696,8 @@ impl BimbStudio {
     fn render_timeline(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let total_dur = self.project.total_duration_s();
         let height = if self.timeline_expanded { 132.0 } else { 34.0 };
+        let selected_cut_id = self.selected_cut().map(|c| c.id.clone());
+        let trim_step = Self::trim_step_s();
 
         div()
             .h(px(height))
@@ -667,7 +732,8 @@ impl BimbStudio {
                                     .text_xs()
                                     .text_color(Theme::text_muted())
                                     .child(format!(
-                                        "{:.2}s · {} cuts · {} captions",
+                                        "{:.2}s / {:.2}s · {} cuts · {} captions",
+                                        self.playhead_s,
                                         total_dur,
                                         self.project.cuts.len(),
                                         self.project.captions.len()
@@ -676,20 +742,101 @@ impl BimbStudio {
                     )
                     .child(
                         div()
-                            .id("toggle-timeline")
-                            .cursor_pointer()
-                            .text_xs()
-                            .text_color(Theme::text_muted())
-                            .hover(|s| s.text_color(Theme::text_primary()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.timeline_expanded = !this.timeline_expanded;
-                                cx.notify();
-                            }))
-                            .child(if self.timeline_expanded {
-                                "Hide ▾"
-                            } else {
-                                "Show ▴"
-                            }),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .when(self.timeline_expanded && selected_cut_id.is_some(), |bar| {
+                                bar.child(
+                                    div()
+                                        .id("cut-trim-in")
+                                        .px(px(7.0))
+                                        .py(px(2.0))
+                                        .rounded(px(6.0))
+                                        .bg(Theme::bg_card())
+                                        .hover(|s| s.bg(Theme::bg_card_hover()))
+                                        .border_1()
+                                        .border_color(Theme::border())
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .text_color(Theme::text_secondary())
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.trim_selected_cut_start(trim_step, cx);
+                                        }))
+                                        .child("Trim In +0.1s"),
+                                )
+                                .child(
+                                    div()
+                                        .id("cut-trim-out")
+                                        .px(px(7.0))
+                                        .py(px(2.0))
+                                        .rounded(px(6.0))
+                                        .bg(Theme::bg_card())
+                                        .hover(|s| s.bg(Theme::bg_card_hover()))
+                                        .border_1()
+                                        .border_color(Theme::border())
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .text_color(Theme::text_secondary())
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.trim_selected_cut_end(-trim_step, cx);
+                                        }))
+                                        .child("Trim Out -0.1s"),
+                                )
+                                .child(
+                                    div()
+                                        .id("cut-split")
+                                        .px(px(7.0))
+                                        .py(px(2.0))
+                                        .rounded(px(6.0))
+                                        .bg(Theme::bg_card())
+                                        .hover(|s| s.bg(Theme::bg_card_hover()))
+                                        .border_1()
+                                        .border_color(Theme::border())
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .text_color(Theme::text_primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.split_selected_cut(cx);
+                                        }))
+                                        .child("Split"),
+                                )
+                                .child(
+                                    div()
+                                        .id("cut-delete")
+                                        .px(px(7.0))
+                                        .py(px(2.0))
+                                        .rounded(px(6.0))
+                                        .bg(Theme::bg_card())
+                                        .hover(|s| s.bg(Theme::bg_card_hover()))
+                                        .border_1()
+                                        .border_color(Theme::border())
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .text_color(Theme::text_secondary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.ripple_delete_selected_cut(cx);
+                                        }))
+                                        .child("Ripple Delete"),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id("toggle-timeline")
+                                    .ml(px(4.0))
+                                    .cursor_pointer()
+                                    .text_xs()
+                                    .text_color(Theme::text_muted())
+                                    .hover(|s| s.text_color(Theme::text_primary()))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.timeline_expanded = !this.timeline_expanded;
+                                        cx.notify();
+                                    }))
+                                    .child(if self.timeline_expanded {
+                                        "Hide ▾"
+                                    } else {
+                                        "Show ▴"
+                                    }),
+                            ),
                     ),
             )
             .when(self.timeline_expanded, |dock| {
@@ -713,6 +860,7 @@ impl BimbStudio {
                             .children(self.project.captions.iter().enumerate().map(
                                 |(idx, cue)| {
                                     let selected = idx == self.selected_cue_idx;
+                                    let start_s = cue.start_s;
                                     div()
                                         .id(SharedString::from(format!("tl-cue-{idx}")))
                                         .flex_none()
@@ -735,8 +883,7 @@ impl BimbStudio {
                                         .text_xs()
                                         .text_color(Theme::text_primary())
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.selected_cue_idx = idx;
-                                            cx.notify();
+                                            this.seek_to(start_s, cx);
                                         }))
                                         .child(format!(
                                             "{:.1}s  {}",
@@ -766,19 +913,39 @@ impl BimbStudio {
                                     .text_color(Theme::text_muted())
                                     .child("A-Roll"),
                             )
-                            .children(self.project.cuts.iter().map(|cut| {
+                            .children(self.project.cuts.iter().enumerate().map(|(idx, cut)| {
+                                let cut_id = cut.id.clone();
+                                let selected = selected_cut_id.as_deref() == Some(cut.id.as_str());
                                 div()
+                                    .id(SharedString::from(format!("tl-cut-{idx}")))
                                     .flex_none()
                                     .whitespace_nowrap()
                                     .px(px(12.0))
                                     .py(px(7.0))
                                     .rounded(px(7.0))
-                                    .bg(Theme::clip_video())
+                                    .cursor_pointer()
+                                    .bg(if selected {
+                                        Theme::accent_soft()
+                                    } else {
+                                        Theme::clip_video()
+                                    })
                                     .border_1()
-                                    .border_color(Theme::clip_video_border())
+                                    .border_color(if selected {
+                                        Theme::accent()
+                                    } else {
+                                        Theme::clip_video_border()
+                                    })
                                     .text_xs()
                                     .text_color(Theme::text_primary())
-                                    .child(format!("{}  ·  {:.2}s", cut.id, cut.duration_s()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.select_cut(cut_id.clone(), cx);
+                                    }))
+                                    .child(format!(
+                                        "{}  ·  {:.2}s ({:.1}s)",
+                                        cut.id,
+                                        cut.duration_s(),
+                                        cut.timeline_start_s
+                                    ))
                             })),
                     )
             })
@@ -847,62 +1014,73 @@ fn demo_project() -> Project {
             timeline_start_s: 2.2,
         },
     ];
-    project.captions = vec![
-        CaptionCue {
-            id: "cue-1".into(),
-            start_s: 0.1,
-            end_s: 2.0,
-            words: vec![
-                bimb_core::CueWord {
-                    text: "Edit".into(),
-                    start_s: 0.1,
-                    end_s: 0.5,
-                },
-                bimb_core::CueWord {
-                    text: "reels".into(),
-                    start_s: 0.55,
-                    end_s: 1.0,
-                },
-                bimb_core::CueWord {
-                    text: "at".into(),
-                    start_s: 1.05,
-                    end_s: 1.3,
-                },
-                bimb_core::CueWord {
-                    text: "120fps.".into(),
-                    start_s: 1.35,
-                    end_s: 2.0,
-                },
-            ],
+    project.words = vec![
+        WordTimestamp {
+            text: "Edit".into(),
+            source_start_s: 0.5,
+            source_end_s: 0.9,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
         },
-        CaptionCue {
-            id: "cue-2".into(),
-            start_s: 2.25,
-            end_s: 4.5,
-            words: vec![
-                bimb_core::CueWord {
-                    text: "Built".into(),
-                    start_s: 2.25,
-                    end_s: 2.8,
-                },
-                bimb_core::CueWord {
-                    text: "with".into(),
-                    start_s: 2.85,
-                    end_s: 3.1,
-                },
-                bimb_core::CueWord {
-                    text: "Bimb".into(),
-                    start_s: 3.15,
-                    end_s: 3.8,
-                },
-                bimb_core::CueWord {
-                    text: "Studio".into(),
-                    start_s: 3.85,
-                    end_s: 4.5,
-                },
-            ],
+        WordTimestamp {
+            text: "reels".into(),
+            source_start_s: 0.95,
+            source_end_s: 1.4,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
+        },
+        WordTimestamp {
+            text: "at".into(),
+            source_start_s: 1.45,
+            source_end_s: 1.7,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
+        },
+        WordTimestamp {
+            text: "120fps.".into(),
+            source_start_s: 1.75,
+            source_end_s: 2.4,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
+        },
+        WordTimestamp {
+            text: "Built".into(),
+            source_start_s: 3.35,
+            source_end_s: 3.9,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
+        },
+        WordTimestamp {
+            text: "with".into(),
+            source_start_s: 3.95,
+            source_end_s: 4.2,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
+        },
+        WordTimestamp {
+            text: "Bimb".into(),
+            source_start_s: 4.25,
+            source_end_s: 4.9,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
+        },
+        WordTimestamp {
+            text: "Studio".into(),
+            source_start_s: 4.95,
+            source_end_s: 5.6,
+            timeline_start_s: None,
+            timeline_end_s: None,
+            deleted: false,
         },
     ];
+    recalculate_timeline(&mut project, 4);
     project
 }
 
