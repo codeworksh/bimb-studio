@@ -1,0 +1,12 @@
+[package]
+name = "bimb-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bimb-core = { path = "../bimb-core" }
+bimb-library = { path = "../bimb-library" }
+serde.workspace = true
+serde_json.workspace = true

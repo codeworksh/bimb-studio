@@ -1,0 +1,167 @@
+[
+  {
+    "id": "caption-marker-pop",
+    "name": "Marker Pop Captions",
+    "category": "Captions",
+    "mood": "energetic",
+    "tags": ["captions", "word-highlight", "yellow", "talking-head", "reels"],
+    "layout": "9:16-lower-third",
+    "duration_s": 2.4,
+    "file_path": "library/components/caption-marker-pop.html",
+    "description": "High-contrast bold uppercase word-by-word captions with yellow marker highlight pill."
+  },
+  {
+    "id": "caption-editorial-minimal",
+    "name": "Editorial Minimal Subtitles",
+    "category": "Captions",
+    "mood": "editorial",
+    "tags": ["captions", "serif", "minimal", "founder", "documentary"],
+    "layout": "9:16-lower-third",
+    "duration_s": 3.0,
+    "file_path": "library/components/caption-editorial-minimal.html",
+    "description": "Clean serif lower-third subtitles with translucent dark pill backing for calm founder stories."
+  },
+  {
+    "id": "caption-neon-kinetic",
+    "name": "Neon Kinetic Word Pop",
+    "category": "Captions",
+    "mood": "neon",
+    "tags": ["captions", "cyan", "kinetic", "dark-studio", "shorts"],
+    "layout": "9:16-lower-third",
+    "duration_s": 1.8,
+    "file_path": "library/components/caption-neon-kinetic.html",
+    "description": "Snappy 3-word active-word pop captions with electric cyan highlight for dark studio setups."
+  },
+  {
+    "id": "hook-bold-pop",
+    "name": "Bold Pop Hook Card",
+    "category": "Hooks",
+    "mood": "punchy",
+    "tags": ["hook", "intro", "headline", "retention", "first-3s"],
+    "layout": "9:16",
+    "duration_s": 2.0,
+    "file_path": "library/components/hook-bold-pop.html",
+    "description": "Full-width 9:16 opening hook card with spring-scaled headline and subtle accent underline."
+  },
+  {
+    "id": "hook-split-question",
+    "name": "Split-Screen Question Hook",
+    "category": "Hooks",
+    "mood": "energetic",
+    "tags": ["hook", "question", "split", "curiosity", "opener"],
+    "layout": "9:16",
+    "duration_s": 2.5,
+    "file_path": "library/components/hook-split-question.html",
+    "description": "Top-third curiosity question banner leaving the lower 65% clear for talking-head footage."
+  },
+  {
+    "id": "callout-stat-card",
+    "name": "Floating Stat Callout",
+    "category": "Callouts",
+    "mood": "editorial",
+    "tags": ["callout", "metric", "stat", "glass", "overlay"],
+    "layout": "9:16-overlay",
+    "duration_s": 2.5,
+    "file_path": "library/components/stat-callout.html",
+    "description": "Frosted-glass metric card displaying a hero number, delta badge, and short caption in safe zones."
+  },
+  {
+    "id": "callout-creator-pill",
+    "name": "Creator Handle Pill",
+    "category": "Callouts",
+    "mood": "minimal",
+    "tags": ["callout", "handle", "badge", "cta", "social"],
+    "layout": "9:16-overlay",
+    "duration_s": 3.0,
+    "file_path": "library/components/callout-creator-pill.html",
+    "description": "Compact rounded handle pill with verified accent dot for subtle top-left creator attribution."
+  },
+  {
+    "id": "transition-whip-flash",
+    "name": "Whip Flash Transition",
+    "category": "Transitions",
+    "mood": "punchy",
+    "tags": ["transition", "whip", "flash", "cut", "fast"],
+    "layout": "9:16-overlay",
+    "duration_s": 0.35,
+    "file_path": "library/components/whip-flash.html",
+    "description": "0.35s directional light-sweep flash overlay that masks hard jump cuts between B-roll and A-roll."
+  },
+  {
+    "id": "transition-glitch-slice",
+    "name": "Glitch Slice Cut",
+    "category": "Transitions",
+    "mood": "neon",
+    "tags": ["transition", "glitch", "cyber", "slice", "tech"],
+    "layout": "9:16-overlay",
+    "duration_s": 0.4,
+    "file_path": "library/components/transition-glitch-slice.html",
+    "description": "Horizontal RGB-offset slice sweep designed for fast tech and creator-tool explainers."
+  },
+  {
+    "id": "bg-dark-studio",
+    "name": "Dark Studio Gradient Loop",
+    "category": "Backgrounds",
+    "mood": "minimal",
+    "tags": ["background", "dark", "gradient", "ambient", "studio"],
+    "layout": "9:16",
+    "duration_s": 10.0,
+    "file_path": "library/components/bg-dark-studio.html",
+    "description": "Deep obsidian radial spotlight canvas ideal behind screen recordings, cards, and title sequences."
+  },
+  {
+    "id": "bg-editorial-paper",
+    "name": "Warm Editorial Grain Canvas",
+    "category": "Backgrounds",
+    "mood": "calm",
+    "tags": ["background", "paper", "warm", "editorial", "texture"],
+    "layout": "9:16",
+    "duration_s": 10.0,
+    "file_path": "library/components/bg-editorial-paper.html",
+    "description": "Warm off-white textured backdrop with subtle vignette for documentary essays and quote cards."
+  },
+  {
+    "id": "sfx-whoosh-pop",
+    "name": "Crisp Whoosh Pop",
+    "category": "SFX",
+    "mood": "punchy",
+    "tags": ["sfx", "whoosh", "pop", "transition", "impact"],
+    "layout": "audio",
+    "duration_s": 0.45,
+    "file_path": "library/sfx/whoosh-pop.wav",
+    "description": "Tight air-whoosh ending in a soft pop, tuned to accent hook cards and whip transitions."
+  },
+  {
+    "id": "sfx-marker-click",
+    "name": "Marker Highlight Click",
+    "category": "SFX",
+    "mood": "energetic",
+    "tags": ["sfx", "click", "caption", "ui", "subtle"],
+    "layout": "audio",
+    "duration_s": 0.18,
+    "file_path": "library/sfx/marker-click.wav",
+    "description": "Subtle tactile click for emphasizing key stat callouts and highlighted caption keywords."
+  },
+  {
+    "id": "music-lofi-founder",
+    "name": "Lo-Fi Founder Groove",
+    "category": "Music",
+    "mood": "calm",
+    "tags": ["music", "lofi", "bed", "founder", "ducked"],
+    "layout": "audio",
+    "duration_s": 30.0,
+    "file_path": "library/music/lofi-founder-groove.mp3",
+    "description": "Warm 88 BPM lo-fi instrumental bed with clear midrange pocket for talking-head voiceovers."
+  },
+  {
+    "id": "music-tech-pulse",
+    "name": "Upbeat Tech Pulse",
+    "category": "Music",
+    "mood": "energetic",
+    "tags": ["music", "synth", "upbeat", "launch", "reels"],
+    "layout": "audio",
+    "duration_s": 30.0,
+    "file_path": "library/music/upbeat-tech-pulse.mp3",
+    "description": "Crisp 118 BPM modern synth groove built for fast-cut product demos and launch reels."
+  }
+]

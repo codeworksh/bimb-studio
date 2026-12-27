@@ -5,6 +5,7 @@ members = [
     "crates/bimb-library",
     "crates/bimb-media",
     "crates/bimb-renderer",
+    "crates/bimb-daemon",
     "crates/bimb-cli",
     "crates/bimb-app",
 ]

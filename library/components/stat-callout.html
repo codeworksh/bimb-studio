@@ -1,0 +1,55 @@
+<!-- Bimb Studio 9:16 Component: Floating Stat Callout -->
+<div
+  id="callout-stat-card"
+  class="clip"
+  data-start="2.000"
+  data-duration="2.500"
+  data-track-index="2"
+  style="
+    position: absolute;
+    top: 220px;
+    left: 76px;
+    right: 76px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 28;
+  "
+>
+  <div
+    id="callout-stat-card-inner"
+    style="
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      padding: 28px 38px;
+      border-radius: 24px;
+      background: rgba(18, 18, 22, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
+    "
+  >
+    <div
+      style="
+        font-size: 76px;
+        font-weight: 900;
+        color: #22d3ee;
+        letter-spacing: -0.04em;
+        line-height: 1;
+      "
+    >
+      +42%
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <div style="font-size: 30px; font-weight: 800; color: #ffffff;">
+        Avg. 3-Second Retention
+      </div>
+      <div style="font-size: 24px; font-weight: 500; color: #a1a1aa;">
+        After removing dead-air silences
+      </div>
+    </div>
+  </div>
+</div>
+<!-- GSAP snippet:
+tl.fromTo("#callout-stat-card-inner", { y: -24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.24, ease: "power3.out" }, 2.0);
+-->
