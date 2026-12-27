@@ -1,0 +1,25 @@
+{
+  "id": "editorial-minimal",
+  "display_name": "#Editorial-Minimal",
+  "description": "Clean documentary & founder talking-head style with calm pacing and crisp lower-third subtitles.",
+  "pacing": {
+    "silence_threshold_db": -35.0,
+    "min_silence_duration_s": 0.55,
+    "breath_padding_s": 0.14,
+    "min_segment_duration_s": 0.35,
+    "punch_in_scale": 1.0
+  },
+  "caption": {
+    "template": "editorial-minimal",
+    "font_family": "Georgia, ui-serif, serif",
+    "font_size_px": 56,
+    "font_weight": 600,
+    "text_color": "#F4F4F5",
+    "active_text_color": "#FFFFFF",
+    "highlight_bg": "rgba(18, 18, 22, 0.78)",
+    "stroke_color": "transparent",
+    "bottom_offset_px": 260,
+    "max_words_per_cue": 6,
+    "uppercase": false
+  }
+}

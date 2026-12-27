@@ -1,0 +1,9 @@
+[package]
+name = "bimb-renderer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bimb-media = { path = "../bimb-media" }

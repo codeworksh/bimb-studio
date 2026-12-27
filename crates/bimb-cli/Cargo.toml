@@ -1,0 +1,18 @@
+[package]
+name = "bimb-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bimb"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+bimb-core = { path = "../bimb-core" }
+bimb-library = { path = "../bimb-library" }
+bimb-media = { path = "../bimb-media" }
+bimb-renderer = { path = "../bimb-renderer" }
+clap.workspace = true
+serde_json.workspace = true

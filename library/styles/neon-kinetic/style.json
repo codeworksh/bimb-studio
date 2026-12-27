@@ -1,0 +1,25 @@
+{
+  "id": "neon-kinetic",
+  "display_name": "#Neon-Kinetic",
+  "description": "Bold dark-studio creator style with snappy cuts and electric cyan active-word pops.",
+  "pacing": {
+    "silence_threshold_db": -30.0,
+    "min_silence_duration_s": 0.3,
+    "breath_padding_s": 0.06,
+    "min_segment_duration_s": 0.22,
+    "punch_in_scale": 1.08
+  },
+  "caption": {
+    "template": "neon-kinetic",
+    "font_family": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+    "font_size_px": 78,
+    "font_weight": 900,
+    "text_color": "#E4E4E7",
+    "active_text_color": "#09090B",
+    "highlight_bg": "#22D3EE",
+    "stroke_color": "#09090B",
+    "bottom_offset_px": 340,
+    "max_words_per_cue": 3,
+    "uppercase": true
+  }
+}

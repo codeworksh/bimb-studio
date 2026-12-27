@@ -1,0 +1,25 @@
+{
+  "id": "marker-pop",
+  "display_name": "#Marker-Pop",
+  "description": "High-energy talking-head creator style with tight jump cuts and yellow marker word highlights.",
+  "pacing": {
+    "silence_threshold_db": -32.0,
+    "min_silence_duration_s": 0.35,
+    "breath_padding_s": 0.08,
+    "min_segment_duration_s": 0.25,
+    "punch_in_scale": 1.06
+  },
+  "caption": {
+    "template": "marker-pop",
+    "font_family": "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+    "font_size_px": 74,
+    "font_weight": 900,
+    "text_color": "#FFFFFF",
+    "active_text_color": "#111114",
+    "highlight_bg": "#FACC15",
+    "stroke_color": "#000000",
+    "bottom_offset_px": 320,
+    "max_words_per_cue": 4,
+    "uppercase": true
+  }
+}

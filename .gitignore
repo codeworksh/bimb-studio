@@ -1,0 +1,9 @@
+/target
+/.DS_Store
+*.mp4
+*.mov
+*.wav
+*.png
+!assets/*.png
+node_modules/
+.bimb-cache/
