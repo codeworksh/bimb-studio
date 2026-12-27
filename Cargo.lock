@@ -544,6 +544,7 @@ dependencies = [
  "anyhow",
  "bimb-core",
  "bimb-library",
+ "bimb-media",
  "bimb-renderer",
  "gpui",
 ]

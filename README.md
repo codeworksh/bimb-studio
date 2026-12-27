@@ -29,6 +29,13 @@ cargo run -p bimb-cli -- build ./my-reel --style neon-kinetic
 cargo run -p bimb-cli -- check ./my-reel
 cargo run -p bimb-cli -- export ./my-reel --output ./my-reel.mp4
 
-# Launch Bimb Studio desktop app
+# Launch the new video workspace
+cargo run -p bimb-app
+
+# Open a saved project directly in the editor
 cargo run -p bimb-app -- ./my-reel
 ```
+
+In **New video**, drop one local clip onto the composer or choose **Media**. Pick a caption preset, click the arrow and choose a new project folder name. Bimb copies the clip there and runs the same local import as `bimb init`. Keep FFmpeg and ffprobe on your PATH. For automatic captions, configure `BIMB_WHISPER_MODEL` and install whisper-cli.
+
+Use **Library** to reopen a project folder or return to the current reel. **Styles** updates the current reel when opened from the editor and the next import when opened from New video. The editor uses a still preview with selectable caption cues. Use **Build HTML** to save changes to a disk project and the CLI to export an MP4.

@@ -1,3 +1,6 @@
+mod ingest;
+pub use ingest::ingest;
+
 use anyhow::{Context, Result, bail};
 use bimb_core::{SilenceSpan, WordTimestamp};
 use serde::Deserialize;

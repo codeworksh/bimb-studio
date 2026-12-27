@@ -14,3 +14,4 @@ bimb-core = { path = "../bimb-core" }
 bimb-library = { path = "../bimb-library" }
 bimb-renderer = { path = "../bimb-renderer" }
 gpui.workspace = true
+bimb-media = { path = "../bimb-media" }

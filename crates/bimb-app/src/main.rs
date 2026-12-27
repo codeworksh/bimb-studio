@@ -1,47 +1,73 @@
+mod icons;
+mod workspace;
+use icons::icon;
+use workspace::Page;
+mod theme;
+
 use bimb_core::{CaptionCue, CutSegment, Project, StyleSpec, compile_hyperframes};
 use bimb_library::StyleLibrary;
 use gpui::{
-    App, Application, Bounds, Context, SharedString, Window, WindowBounds, WindowOptions,
-    prelude::*, px, rgb, size,
+    App, Application, Bounds, Context, FontWeight, SharedString, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, size,
 };
 use std::fs;
 use std::path::PathBuf;
+use theme::Theme;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RightTab {
+    Agent,
+    Transcript,
+}
 
 struct BimbStudio {
+    page: Page,
+    style_return: Page,
+    draft_style: String,
+    footage: Option<PathBuf>,
+    notice: String,
+    importing: bool,
     project_dir: Option<PathBuf>,
     project: Project,
     library: StyleLibrary,
     status_message: String,
+    sidebar_open: bool,
     timeline_expanded: bool,
+    right_tab: RightTab,
+    selected_agent: &'static str,
+    selected_cue_idx: usize,
+    is_playing: bool,
 }
 
 impl BimbStudio {
     fn new(project_dir: Option<PathBuf>) -> Self {
         let library = StyleLibrary::load_default();
-        let (project, status_message) = match &project_dir {
-            Some(dir) => match Project::load(dir) {
-                Ok(p) => (
-                    p,
-                    format!("Loaded project from {}", dir.display()),
-                ),
-                Err(err) => (
-                    demo_project(),
-                    format!("Demo mode (failed to load {}: {err})", dir.display()),
-                ),
-            },
-            None => (
-                demo_project(),
-                "Demo project loaded — pass a project directory to open a local reel".to_string(),
-            ),
-        };
-
-        Self {
-            project_dir,
-            project,
+        let mut studio = Self {
+            page: Page::New,
+            style_return: Page::New,
+            draft_style: library
+                .get("marker-pop")
+                .unwrap_or(&library.list()[0])
+                .id
+                .clone(),
+            footage: None,
+            notice: String::new(),
+            importing: false,
+            project_dir: None,
+            project: demo_project(),
             library,
-            status_message,
+            status_message: "Demo reel".into(),
+            sidebar_open: true,
             timeline_expanded: true,
+            right_tab: RightTab::Agent,
+            selected_agent: "Claude Code",
+            selected_cue_idx: 0,
+            is_playing: false,
+        };
+        if let Some(dir) = project_dir {
+            studio.open_project(dir);
         }
+        studio
     }
 
     fn active_style(&self) -> &StyleSpec {
@@ -52,7 +78,16 @@ impl BimbStudio {
 
     fn select_style(&mut self, style_id: String, cx: &mut Context<Self>) {
         self.project.active_style_id = style_id.clone();
-        self.status_message = format!("Switched active style to #{style_id}");
+        self.status_message = format!("Applied style #{style_id}");
+        cx.notify();
+    }
+
+    fn cycle_agent(&mut self, cx: &mut Context<Self>) {
+        self.selected_agent = match self.selected_agent {
+            "Claude Code" => "Codex CLI",
+            "Codex CLI" => "Gemini CLI",
+            _ => "Claude Code",
+        };
         cx.notify();
     }
 
@@ -68,10 +103,8 @@ impl BimbStudio {
                         .project
                         .snapshot_version(dir, format!("Built with {}", style.display_name));
                     self.status_message = format!(
-                        "Compiled v{} ({}) -> {}/index.html",
-                        self.project.version,
-                        style.display_name,
-                        dir.display()
+                        "Built v{} ({}) → index.html",
+                        self.project.version, style.display_name
                     );
                 }
                 Err(err) => {
@@ -81,29 +114,113 @@ impl BimbStudio {
         } else {
             self.project.version += 1;
             self.status_message = format!(
-                "Compiled v{} in memory ({} bytes HTML)",
+                "Compiled v{} ({}) · {} bytes HyperFrames HTML",
                 self.project.version,
+                style.display_name,
                 html.len()
             );
         }
         cx.notify();
     }
 
-    fn toggle_timeline(&mut self, cx: &mut Context<Self>) {
-        self.timeline_expanded = !self.timeline_expanded;
-        cx.notify();
+    fn render_top_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.active_style();
+        div()
+            .h(px(46.0)).flex_none().window_control_area(gpui::WindowControlArea::Drag)
+            .w_full()
+            .px(px(16.0))
+            .bg(Theme::bg_canvas())
+            .border_b_1()
+            .border_color(Theme::border())
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        icon("folder",16.),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(Theme::text_primary())
+                            .max_w(px(180.)).truncate().child(self.project.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(Theme::text_muted())
+                            .child("/"),
+                    )
+                    .child(
+                        div()
+                            .px(px(8.0))
+                            .py(px(2.0))
+                            .rounded(px(999.0))
+                            .bg(Theme::bg_pill())
+                            .border_1()
+                            .border_color(Theme::border())
+                            .text_xs()
+                            .text_color(Theme::text_secondary())
+                            .child(format!("v{} · {}", self.project.version, style.display_name)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .id("build-html-btn")
+                            .px(px(11.0))
+                            .py(px(5.0))
+                            .rounded(px(8.0))
+                            .bg(Theme::bg_card())
+                            .hover(|s| s.bg(Theme::bg_card_hover()))
+                            .border_1()
+                            .border_color(Theme::border())
+                            .cursor_pointer()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(Theme::text_primary())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.build_composition(cx);
+                            }))
+                            .child("Build HTML"),
+                    )
+                    .child(
+                        div()
+                            .id("export-mp4-btn")
+                            .px(px(12.0))
+                            .py(px(5.0))
+                            .rounded(px(8.0))
+                            .bg(Theme::text_primary())
+                            .hover(|s| s.bg(rgb(0x474549)))
+                            .cursor_pointer()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(Theme::bg_sidebar())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.status_message =
+                                    "Run `bimb export <dir> -o reel.mp4` for full HyperFrames render"
+                                        .to_string();
+                                cx.notify();
+                            }))
+                            .child("Export 9:16"),
+                    ),
+            )
     }
-}
 
-impl Render for BimbStudio {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_stage(&self, height: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.active_style().clone();
-        let styles: Vec<StyleSpec> = self.library.list().to_vec();
         let total_dur = self.project.total_duration_s();
-        let active_caption = self
-            .project
-            .captions
-            .first()
+        let active_cue = self.project.captions.get(self.selected_cue_idx);
+        let caption_text = active_cue
             .map(|c| {
                 c.words
                     .iter()
@@ -111,347 +228,604 @@ impl Render for BimbStudio {
                     .collect::<Vec<_>>()
                     .join(" ")
             })
-            .unwrap_or_else(|| "DROP FOOTAGE TO BEGIN".to_string());
-
+            .unwrap_or_else(|| "No captions".to_string());
         let caption_display = if style.caption.uppercase {
-            active_caption.to_uppercase()
+            caption_text.to_uppercase()
         } else {
-            active_caption
+            caption_text
         };
 
-        // Top Bar
-        let top_bar = gpui::div()
-            .h(px(48.0))
-            .w_full()
-            .bg(rgb(0x141418))
-            .border_b_1()
-            .border_color(rgb(0x27272a))
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                gpui::div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(
-                        gpui::div()
-                            .text_color(rgb(0xf4f4f5))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .child("BIMB STUDIO"),
-                    )
-                    .child(
-                        gpui::div()
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded(px(6.0))
-                            .bg(rgb(0x27272a))
-                            .text_color(rgb(0xa1a1aa))
-                            .text_sm()
-                            .child(format!("{} · v{}", self.project.name, self.project.version)),
-                    ),
-            )
-            .child(
-                gpui::div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .children(styles.into_iter().map(|s| {
-                        let is_active = s.id == self.project.active_style_id;
-                        let id_clone = s.id.clone();
-                        gpui::div()
-                            .id(SharedString::from(format!("style-{}", s.id)))
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .rounded(px(999.0))
-                            .cursor_pointer()
-                            .bg(if is_active { rgb(0xfacc15) } else { rgb(0x27272a) })
-                            .text_color(if is_active { rgb(0x09090b) } else { rgb(0xd4d4d8) })
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.select_style(id_clone.clone(), cx);
-                            }))
-                            .child(s.display_name)
-                    }))
-                    .child(
-                        gpui::div()
-                            .id("build-btn")
-                            .ml(px(8.0))
-                            .px(px(12.0))
-                            .py(px(5.0))
-                            .rounded(px(8.0))
-                            .cursor_pointer()
-                            .bg(rgb(0xf4f4f5))
-                            .text_color(rgb(0x09090b))
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.build_composition(cx);
-                            }))
-                            .child("Build HTML"),
-                    ),
-            );
+        let highlight_bg = Theme::parse_hex(&style.caption.highlight_bg, 0x212125);
+        let active_fg = Theme::parse_hex(&style.caption.active_text_color, 0x111114);
+        let current_time = active_cue.map(|c| c.start_s).unwrap_or(0.0);
 
-        // Left Panel: Media & Transcript
-        let left_panel = gpui::div()
-            .w(px(280.0))
-            .h_full()
-            .bg(rgb(0x111114))
-            .border_r_1()
-            .border_color(rgb(0x27272a))
-            .p(px(14.0))
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(
-                gpui::div()
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x71717a))
-                    .child("TRANSCRIPT & MEDIA"),
-            )
-            .child(
-                gpui::div()
-                    .p(px(10.0))
-                    .rounded(px(8.0))
-                    .bg(rgb(0x18181b))
-                    .border_1()
-                    .border_color(rgb(0x27272a))
-                    .text_sm()
-                    .text_color(rgb(0xd4d4d8))
-                    .child(format!(
-                        "{} clip(s) · {} cuts · {:.2}s",
-                        self.project.media.len(),
-                        self.project.cuts.len(),
-                        total_dur
-                    )),
-            )
-            .child(
-                gpui::div()
-                    .flex_1()
-                    .flex()
-                    .flex_wrap()
-                    .content_start()
-                    .gap(px(6.0))
-                    .children(self.project.captions.iter().flat_map(|cue| {
-                        cue.words.iter().map(|w| {
-                            gpui::div()
-                                .px(px(6.0))
-                                .py(px(3.0))
-                                .rounded(px(6.0))
-                                .bg(rgb(0x1f1f24))
-                                .text_sm()
-                                .text_color(rgb(0xe4e4e7))
-                                .child(w.text.clone())
-                        })
-                    })),
-            );
-
-        // Center Stage: 9:16 Preview Canvas (Option A GPU Stage)
-        let center_stage = gpui::div()
+        div()
             .flex_1()
             .h_full()
-            .bg(rgb(0x09090b))
+            .bg(Theme::bg_stage_well())
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(12.0))
+            .gap(px(14.0))
+            .p(px(16.0))
+            // 9:16 Phone Canvas
             .child(
-                gpui::div()
-                    .w(px(270.0))
-                    .h(px(480.0))
-                    .rounded(px(18.0))
-                    .bg(rgb(0x18181b))
+                div()
+                    .w(px(height * 9. / 16.))
+                    .h(px(height))
+                    .rounded(px(22.0))
+                    .bg(rgb(0x16181f))
                     .border_1()
-                    .border_color(rgb(0x3f3f46))
+                    .border_color(Theme::border_strong())
                     .relative()
+                    .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .justify_between()
-                    .p(px(16.0))
-                    .child(
-                        gpui::div()
-                            .flex()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(rgb(0x71717a))
-                            .child("9:16 STAGE · 1080×1920")
-                            .child(style.display_name.clone()),
+                    .justify_end()
+                    .when_some(
+                        self.project_dir
+                            .as_ref()
+                            .map(|dir| dir.join("cache/preview.png"))
+                            .filter(|p| p.is_file()),
+                        |el, path| {
+                            el.child(
+                                gpui::img(path)
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full()
+                                    .object_fit(gpui::ObjectFit::Cover),
+                            )
+                        },
                     )
                     .child(
-                        gpui::div()
-                            .mb(px(48.0))
-                            .px(px(10.0))
-                            .py(px(6.0))
-                            .rounded(px(8.0))
-                            .bg(rgb(0xfacc15))
-                            .text_color(rgb(0x09090b))
-                            .font_weight(gpui::FontWeight::BOLD)
+                        div()
+                            .absolute()
+                            .top(px(12.))
+                            .left(px(12.))
+                            .text_xs()
+                            .text_color(rgb(0xffffff))
+                            .bg(gpui::rgba(0x11111488))
+                            .rounded_md()
+                            .px_2()
+                            .py_1()
+                            .child("9:16  ·  Preview"),
+                    )
+                    // Safe-zone Kinetic Caption Preview
+                    .child(
+                        div()
+                            .relative()
+                            .mx(px(12.))
+                            .mb(px(44.0))
+                            .px(px(12.0))
+                            .py(px(7.0))
+                            .rounded(px(10.0))
+                            .bg(highlight_bg)
+                            .text_color(active_fg)
+                            .font_weight(FontWeight::BOLD)
                             .text_center()
                             .child(caption_display),
                     ),
             )
+            // Floating Transport Pill (minimal control bar)
             .child(
-                gpui::div()
-                    .text_xs()
-                    .text_color(rgb(0x71717a))
-                    .child(self.status_message.clone()),
-            );
+                div()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .rounded(px(999.0))
+                    .bg(Theme::bg_card())
+                    .border_1()
+                    .border_color(Theme::border())
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .id("play-toggle")
+                            .cursor_pointer()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(Theme::text_primary())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.is_playing = !this.is_playing;
+                                cx.notify();
+                            }))
+                            .child(if self.is_playing {
+                                "❚❚  Pause"
+                            } else {
+                                "▶  Play"
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(Theme::text_muted())
+                            .child(format!("{current_time:05.2}s / {total_dur:05.2}s")),
+                    ),
+            )
+    }
 
-        // Right Panel: BYO Agent & Frame Notes Dock
-        let right_panel = gpui::div()
-            .w(px(300.0))
+    fn render_right_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.active_style().clone();
+        let is_agent = self.right_tab == RightTab::Agent;
+
+        let mut transcript_chips = Vec::new();
+        for (cue_idx, cue) in self.project.captions.iter().enumerate() {
+            let active = cue_idx == self.selected_cue_idx;
+            for (w_idx, w) in cue.words.iter().enumerate() {
+                transcript_chips.push(
+                    div()
+                        .id(SharedString::from(format!("word-{cue_idx}-{w_idx}")))
+                        .px(px(8.0))
+                        .py(px(4.0))
+                        .rounded(px(8.0))
+                        .cursor_pointer()
+                        .bg(if active {
+                            Theme::accent_soft()
+                        } else {
+                            Theme::bg_card()
+                        })
+                        .border_1()
+                        .border_color(if active {
+                            Theme::accent()
+                        } else {
+                            Theme::border()
+                        })
+                        .text_sm()
+                        .text_color(Theme::text_primary())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.selected_cue_idx = cue_idx;
+                            cx.notify();
+                        }))
+                        .child(w.text.clone()),
+                );
+            }
+        }
+
+        div()
+            .w(px(350.0)).flex_none()
             .h_full()
-            .bg(rgb(0x111114))
+            .bg(Theme::bg_canvas())
             .border_l_1()
-            .border_color(rgb(0x27272a))
-            .p(px(14.0))
+            .border_color(Theme::border())
             .flex()
             .flex_col()
             .justify_between()
+            // Top segmented tab bar (Agent | Transcript)
             .child(
-                gpui::div()
+                div()
+                    .px(px(14.0))
+                    .py(px(10.0))
+                    .border_b_1()
+                    .border_color(Theme::border())
                     .flex()
-                    .flex_col()
-                    .gap(px(10.0))
+                    .items_center()
+                    .justify_between()
                     .child(
-                        gpui::div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(0x71717a))
-                            .child("AGENT & FRAME NOTES (PHASE 2)"),
+                        div()
+                            .p(px(3.0))
+                            .rounded(px(9.0))
+                            .bg(Theme::bg_sidebar())
+                            .border_1()
+                            .border_color(Theme::border())
+                            .flex()
+                            .gap(px(4.0))
+                            .child(
+                                div()
+                                    .id("tab-agent")
+                                    .px(px(10.0))
+                                    .py(px(4.0))
+                                    .rounded(px(6.0))
+                                    .cursor_pointer()
+                                    .bg(if is_agent {
+                                        Theme::bg_card()
+                                    } else {
+                                        Theme::bg_sidebar()
+                                    })
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if is_agent {
+                                        Theme::text_primary()
+                                    } else {
+                                        Theme::text_secondary()
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.right_tab = RightTab::Agent;
+                                        cx.notify();
+                                    }))
+                                    .child("Agent"),
+                            )
+                            .child(
+                                div()
+                                    .id("tab-transcript")
+                                    .px(px(10.0))
+                                    .py(px(4.0))
+                                    .rounded(px(6.0))
+                                    .cursor_pointer()
+                                    .bg(if !is_agent {
+                                        Theme::bg_card()
+                                    } else {
+                                        Theme::bg_sidebar()
+                                    })
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if !is_agent {
+                                        Theme::text_primary()
+                                    } else {
+                                        Theme::text_secondary()
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.right_tab = RightTab::Transcript;
+                                        cx.notify();
+                                    }))
+                                    .child("Transcript"),
+                            ),
                     )
                     .child(
-                        gpui::div()
-                            .p(px(10.0))
-                            .rounded(px(8.0))
-                            .bg(rgb(0x18181b))
-                            .border_1()
-                            .border_color(rgb(0x27272a))
-                            .text_sm()
-                            .text_color(rgb(0xa1a1aa))
-                            .child("Connect Claude Code, Codex CLI, or Gemini CLI to edit index.html with spatial frame notes and #Styles."),
+                        div()
+                            .text_xs()
+                            .text_color(Theme::text_muted())
+                            .child("Local"),
                     ),
             )
+            // Middle scrollable content area (clean borderless prose + step pills)
             .child(
-                gpui::div()
-                    .p(px(10.0))
-                    .rounded(px(8.0))
-                    .bg(rgb(0x18181b))
-                    .border_1()
-                    .border_color(rgb(0x27272a))
-                    .text_xs()
-                    .text_color(rgb(0x71717a))
-                    .child("Active engine: HyperFrames + Option A GPU Stage"),
-            );
+                div()
+                    .id("details").flex_1().min_h_0().overflow_y_scroll()
+                    .p(px(16.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .when(is_agent, |pane| {
+                        pane
+                            // Step status checklist (style)
+                            .child(
+                                div()
+                                    .p(px(12.0))
+                                    .rounded(px(12.0))
+                                    .bg(Theme::bg_card())
+                                    .border_1()
+                                    .border_color(Theme::border())
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(7.0))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(Theme::text_secondary())
+                                            .child("REEL PIPELINE"),
+                                    )
+                                    .child(step_row(
+                                        true,
+                                        format!(
+                                            "Auto-cut silences → {} segments ({:.2}s)",
+                                            self.project.cuts.len(),
+                                            self.project.total_duration_s()
+                                        ),
+                                    ))
+                                    .child(step_row(
+                                        true,
+                                        format!(
+                                            "Synced {} kinetic caption cues ({})",
+                                            self.project.captions.len(),
+                                            style.display_name
+                                        ),
+                                    ))
+                                    .child(step_row(
+                                        false,
+                                        "Build HTML to save a new version"
+                                            .to_string(),
+                                    )),
+                            )
+                            // Assistant prose
+                            .child(
+                                div()
+                                    .px(px(2.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(Theme::text_primary())
+                                            .child(self.status_message.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(Theme::text_secondary())
+                                            .child("Choose Styles to change the look, or click a caption on the timeline to preview it."),
+                                    ),
+                            )
+                    })
+                    .when(!is_agent, |pane| {
+                        pane.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(6.0))
+                                .children(transcript_chips),
+                        )
+                    }),
+            )
+            // Bottom Floating Composer Card
+            .child(
+                div().p(px(14.0)).child(
+                    div()
+                        .p(px(12.0))
+                        .rounded(px(16.0))
+                        .bg(Theme::bg_card())
+                        .border_1()
+                        .border_color(Theme::border_strong())
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(Theme::text_muted())
+                                .child("Build the current composition"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .child(
+                                            div()
+                                                .id("agent-switcher")
+                                                .px(px(9.0))
+                                                .py(px(4.0))
+                                                .rounded(px(999.0))
+                                                .bg(Theme::bg_pill())
+                                                .hover(|s| s.bg(Theme::bg_card_hover()))
+                                                .border_1()
+                                                .border_color(Theme::border())
+                                                .cursor_pointer()
+                                                .text_xs()
+                                                .text_color(Theme::text_secondary())
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.cycle_agent(cx);
+                                                }))
+                                                .child(format!("{} ▾", self.selected_agent)),
+                                        )
+                                        .child(
+                                            div()
+                                                .px(px(8.0))
+                                                .py(px(4.0))
+                                                .rounded(px(999.0))
+                                                .bg(Theme::bg_pill())
+                                                .text_xs()
+                                                .text_color(Theme::text_secondary())
+                                                .child(style.display_name),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("build-composition")
+                                        .w(px(28.0))
+                                        .h(px(28.0))
+                                        .rounded(px(999.0))
+                                        .bg(Theme::text_primary())
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_sm()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(Theme::bg_sidebar())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.build_composition(cx);
+                                        }))
+                                        .child("↑"),
+                                ),
+                        ),
+                ),
+            )
+    }
 
-        // Bottom Timeline Dock
-        let timeline_height = if self.timeline_expanded { 148.0 } else { 34.0 };
-        let bottom_timeline = gpui::div()
-            .h(px(timeline_height))
+    fn render_timeline(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let total_dur = self.project.total_duration_s();
+        let height = if self.timeline_expanded { 132.0 } else { 34.0 };
+
+        div()
+            .h(px(height))
             .w_full()
-            .bg(rgb(0x141418))
+            .bg(Theme::bg_sidebar())
             .border_t_1()
-            .border_color(rgb(0x27272a))
+            .border_color(Theme::border())
             .px(px(14.0))
             .py(px(8.0))
             .flex()
             .flex_col()
             .gap(px(8.0))
             .child(
-                gpui::div()
+                div()
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
-                        gpui::div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(0xa1a1aa))
-                            .child(format!(
-                                "TIMELINE · {:.2}s · {} CUTS · {} CAPTIONS",
-                                total_dur,
-                                self.project.cuts.len(),
-                                self.project.captions.len()
-                            )),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(Theme::text_secondary())
+                                    .child("TIMELINE"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(Theme::text_muted())
+                                    .child(format!(
+                                        "{:.2}s · {} cuts · {} captions",
+                                        total_dur,
+                                        self.project.cuts.len(),
+                                        self.project.captions.len()
+                                    )),
+                            ),
                     )
                     .child(
-                        gpui::div()
+                        div()
                             .id("toggle-timeline")
                             .cursor_pointer()
                             .text_xs()
-                            .text_color(rgb(0x71717a))
+                            .text_color(Theme::text_muted())
+                            .hover(|s| s.text_color(Theme::text_primary()))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_timeline(cx);
+                                this.timeline_expanded = !this.timeline_expanded;
+                                cx.notify();
                             }))
                             .child(if self.timeline_expanded {
-                                "Collapse ▾"
+                                "Hide ▾"
                             } else {
-                                "Expand ▴"
+                                "Show ▴"
                             }),
                     ),
             )
-            .when(self.timeline_expanded, |this| {
-                this.child(
-                    gpui::div()
-                        .flex()
-                        .gap(px(6.0))
-                        .children(self.project.captions.iter().map(|cue| {
-                            gpui::div()
-                                .px(px(10.0))
-                                .py(px(6.0))
-                                .rounded(px(6.0))
-                                .bg(rgb(0x3f3f46))
-                                .text_xs()
-                                .text_color(rgb(0xfef08a))
-                                .child(format!(
-                                    "{:.1}s {}",
-                                    cue.start_s,
-                                    cue.words
-                                        .iter()
-                                        .map(|w| w.text.as_str())
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                ))
-                        })),
-                )
-                .child(
-                    gpui::div()
-                        .flex()
-                        .gap(px(6.0))
-                        .children(self.project.cuts.iter().map(|cut| {
-                            gpui::div()
-                                .px(px(12.0))
-                                .py(px(8.0))
-                                .rounded(px(6.0))
-                                .bg(rgb(0x1d4ed8))
-                                .text_xs()
-                                .text_color(rgb(0xffffff))
-                                .child(format!("{} ({:.2}s)", cut.id, cut.duration_s()))
-                        })),
-                )
-            });
+            .when(self.timeline_expanded, |dock| {
+                dock
+                    // Track 1: Captions
+                    .child(
+                        div()
+                            .id("captions-track")
+                            .overflow_x_scroll()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .w(px(64.0))
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(Theme::text_muted())
+                                    .child("Captions"),
+                            )
+                            .children(self.project.captions.iter().enumerate().map(
+                                |(idx, cue)| {
+                                    let selected = idx == self.selected_cue_idx;
+                                    div()
+                                        .id(SharedString::from(format!("tl-cue-{idx}")))
+                                        .flex_none()
+                                        .whitespace_nowrap()
+                                        .px(px(10.0))
+                                        .py(px(5.0))
+                                        .rounded(px(7.0))
+                                        .cursor_pointer()
+                                        .bg(if selected {
+                                            Theme::accent_soft()
+                                        } else {
+                                            Theme::clip_caption()
+                                        })
+                                        .border_1()
+                                        .border_color(if selected {
+                                            Theme::accent()
+                                        } else {
+                                            Theme::clip_caption_border()
+                                        })
+                                        .text_xs()
+                                        .text_color(Theme::text_primary())
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.selected_cue_idx = idx;
+                                            cx.notify();
+                                        }))
+                                        .child(format!(
+                                            "{:.1}s  {}",
+                                            cue.start_s,
+                                            cue.words
+                                                .iter()
+                                                .map(|w| w.text.as_str())
+                                                .collect::<Vec<_>>()
+                                                .join(" ")
+                                        ))
+                                },
+                            )),
+                    )
+                    // Track 0: A-Roll Video Cuts
+                    .child(
+                        div()
+                            .id("cuts-track")
+                            .overflow_x_scroll()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .w(px(64.0))
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(Theme::text_muted())
+                                    .child("A-Roll"),
+                            )
+                            .children(self.project.cuts.iter().map(|cut| {
+                                div()
+                                    .flex_none()
+                                    .whitespace_nowrap()
+                                    .px(px(12.0))
+                                    .py(px(7.0))
+                                    .rounded(px(7.0))
+                                    .bg(Theme::clip_video())
+                                    .border_1()
+                                    .border_color(Theme::clip_video_border())
+                                    .text_xs()
+                                    .text_color(Theme::text_primary())
+                                    .child(format!("{}  ·  {:.2}s", cut.id, cut.duration_s()))
+                            })),
+                    )
+            })
+    }
+}
 
-        gpui::div()
-            .size_full()
-            .bg(rgb(0x09090b))
-            .text_color(rgb(0xf4f4f5))
-            .flex()
-            .flex_col()
-            .child(top_bar)
-            .child(
-                gpui::div()
-                    .flex_1()
-                    .w_full()
-                    .flex()
-                    .child(left_panel)
-                    .child(center_stage)
-                    .child(right_panel),
-            )
-            .child(bottom_timeline)
+fn step_row(done: bool, label: String) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .w(px(16.0))
+                .h(px(16.0))
+                .rounded(px(999.0))
+                .bg(if done {
+                    Theme::success_soft()
+                } else {
+                    Theme::bg_pill()
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(if done {
+                    Theme::success()
+                } else {
+                    Theme::text_muted()
+                })
+                .child(if done { "✓" } else { "○" }),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(if done {
+                    Theme::text_primary()
+                } else {
+                    Theme::text_secondary()
+                })
+                .child(label),
+        )
+}
+
+impl Render for BimbStudio {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.workspace(window, cx)
     }
 }
 
@@ -507,12 +881,12 @@ fn demo_project() -> Project {
             end_s: 4.5,
             words: vec![
                 bimb_core::CueWord {
-                    text: "Powered".into(),
+                    text: "Built".into(),
                     start_s: 2.25,
                     end_s: 2.8,
                 },
                 bimb_core::CueWord {
-                    text: "by".into(),
+                    text: "with".into(),
                     start_s: 2.85,
                     end_s: 3.1,
                 },
@@ -534,16 +908,25 @@ fn demo_project() -> Project {
 
 fn main() {
     let project_dir = std::env::args().nth(1).map(PathBuf::from);
-    Application::new().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1240.0), px(780.0)), cx);
-        let dir = project_dir.clone();
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            },
-            |_, cx| cx.new(|_| BimbStudio::new(dir)),
-        )
-        .expect("failed to open Bimb Studio window");
-    });
+    Application::new()
+        .with_assets(icons::Icons)
+        .run(move |cx: &mut App| {
+            let bounds = Bounds::centered(None, size(px(1320.0), px(820.0)), cx);
+            let dir = project_dir.clone();
+            cx.open_window(
+                WindowOptions {
+                    window_min_size: Some(size(px(940.), px(640.))),
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: None,
+                        appears_transparent: true,
+                        traffic_light_position: Some(point(px(14.0), px(14.0))),
+                    }),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| BimbStudio::new(dir)),
+            )
+            .expect("failed to open Bimb Studio window");
+            cx.activate(true);
+        });
 }
